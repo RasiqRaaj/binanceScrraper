@@ -1,0 +1,639 @@
+
+# # import time
+# # import random
+# # import pandas as pd
+# # import logging
+# # from bs4 import BeautifulSoup
+# # import undetected_chromedriver as uc
+# # from selenium.webdriver.common.by import By
+# # from selenium.webdriver.support.ui import WebDriverWait
+# # from selenium.webdriver.support import expected_conditions as EC
+
+# # BASE_URL = "https://www.coingecko.com/en/exchanges/binance"
+# # logging.basicConfig(
+# #     level=logging.INFO,
+# #     format='%(asctime)s [%(levelname)s] %(message)s',
+# #     datefmt='%H:%M:%S',
+# # )
+
+# # def random_sleep(a=1, b=2):
+# #     sleep_time = random.uniform(a, b)
+# #     logging.info(f"Sleeping for {sleep_time:.2f} seconds")
+# #     time.sleep(sleep_time)
+
+# # def parse_row(tr):
+# #     try:
+# #         tds = tr.find_all('td')
+# #         if not tds:
+# #             logging.warning("No <td> tags found in row")
+# #             return None, False
+# #         rank = tds[0].get_text(strip=True) if len(tds) > 0 else ""
+# #         coin_name = ""
+# #         coin_url = ""
+# #         if len(tds) > 1:
+# #             anchor = tds[1].find('a', href=True)
+# #             if anchor:
+# #                 coin_name = anchor.get_text(strip=True)
+# #                 coin_url = f"https://www.coingecko.com{anchor['href']}"
+# #             else:
+# #                 coin_name = tds[1].get_text(strip=True)
+# #         price = ""
+# #         price_tag = tr.find("span", attrs={"data-price-target": "price"})
+# #         if price_tag:
+# #             price = price_tag.get_text(strip=True)
+# #         volume = ""
+# #         if len(tds) > 4:
+# #             vol_tag = tds[4].find("span", attrs={"data-price-target": "price"})
+# #             if vol_tag:
+# #                 volume = vol_tag.get_text(strip=True)
+# #         is_complete = bool(coin_name and coin_url)
+# #         data = {
+# #             "rank": rank,
+# #             "coin_name": coin_name,
+# #             "coin_url": coin_url,
+# #             "price": price,
+# #             "volume_24h": volume
+# #         }
+# #         return data, is_complete
+# #     except Exception as e:
+# #         logging.warning(f"Exception parsing row: {e}\nRow HTML snippet: {str(tr)[:200]}")
+# #         return None, False
+
+# # def main():
+# #     logging.info("Starting scraper")
+# #     options = uc.ChromeOptions()
+# #     options.add_argument("--window-size=1300,900")
+# #     options.add_argument(
+# #         "user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+# #         "(KHTML, like Gecko) Chrome/115.0.0.0 Safari/537.36"
+# #     )
+# #     options.add_argument("--disable-blink-features=AutomationControlled")
+# #     driver = uc.Chrome(options=options)
+# #     driver.get(BASE_URL)
+# #     logging.info("Waiting 5 seconds for page load / CAPTCHA")
+# #     time.sleep(5)
+# #     wait = WebDriverWait(driver, 15)
+# #     all_data = []
+# #     incomplete_rows = []
+# #     seen = set()
+# #     prev_count = 0
+# #     max_clicks = 100
+# #     click_count = 0
+# #     try:
+# #         while click_count < max_clicks:
+# #             soup = BeautifulSoup(driver.page_source, 'html.parser')
+# #             rows = soup.select('table tbody tr')
+# #             current_count = len(rows)
+# #             logging.info(f"Currently loaded rows: {current_count} (previous {prev_count})")
+# #             new_rows_count = current_count - prev_count
+# #             if new_rows_count <= 0:
+# #                 logging.info("No new rows loaded this iteration")
+# #                 # Retry clicking load more up to 3 times before break
+# #                 retry_clicks = 0
+# #                 load_more = None
+# #                 while retry_clicks < 3:
+# #                     try:
+# #                         load_more = wait.until(EC.presence_of_element_located(
+# #                             (By.CSS_SELECTOR, 'button[data-more-content-target="loadMoreButton"]')))
+# #                         if load_more.is_enabled():
+# #                             logging.info(f"Retrying click {retry_clicks + 1} on 'Show more' button")
+# #                             driver.execute_script("arguments[0].scrollIntoView(true);", load_more)
+# #                             time.sleep(1)
+# #                             driver.execute_script("arguments[0].click();", load_more)
+# #                             # Wait longer for more rows
+# #                             for _ in range(40):
+# #                                 time.sleep(0.5)
+# #                                 cur_num = len(driver.find_elements(By.CSS_SELECTOR, 'table tbody tr'))
+# #                                 if cur_num > current_count:
+# #                                     logging.info(f"Detected {cur_num - current_count} new rows after retry click")
+# #                                     prev_count = current_count
+# #                                     current_count = cur_num
+# #                                     break
+# #                             else:
+# #                                 retry_clicks += 1
+# #                                 continue
+# #                             break
+# #                         else:
+# #                             logging.info("Load more button disabled, finished loading all coins")
+# #                             break
+# #                     except Exception as e:
+# #                         logging.warning(f"Exception during retry clicking: {e}")
+# #                         retry_clicks += 1
+# #                         time.sleep(2)
+# #                 else:
+# #                     logging.info("No new rows loaded after retries, stopping")
+# #                     break
+# #             else:
+# #                 new_rows_html = rows[-new_rows_count:]
+# #                 new_added = 0
+# #                 for tr in new_rows_html:
+# #                     data, complete = parse_row(tr)
+# #                     if data:
+# #                         key = (data['rank'], data['coin_name'], data['coin_url'])
+# #                         if key not in seen:
+# #                             seen.add(key)
+# #                             if complete:
+# #                                 all_data.append(data)
+# #                             else:
+# #                                 incomplete_rows.append(data)
+# #                             new_added += 1
+# #                     else:
+# #                         logging.warning("Skipped a row due to parsing failure")
+# #                 logging.info(f"Added {new_added} new rows this iteration")
+# #                 prev_count = current_count
+# #                 try:
+# #                     load_more = wait.until(EC.presence_of_element_located(
+# #                         (By.CSS_SELECTOR, 'button[data-more-content-target="loadMoreButton"]')))
+# #                     if load_more.is_enabled():
+# #                         logging.info("Clicking 'Show more' button to load more coins")
+# #                         driver.execute_script("arguments[0].scrollIntoView(true);", load_more)
+# #                         time.sleep(random.uniform(1, 2))
+# #                         driver.execute_script("arguments[0].click();", load_more)
+# #                     else:
+# #                         logging.info("Load more button disabled, finished loading all coins")
+# #                         break
+# #                 except Exception as e:
+# #                     logging.info(f"Could not find/click load more button or other error: {e}")
+# #                     break
+# #             click_count += 1
+# #             # Random sleep to mimic human behavior
+# #             random_sleep(1, 3)
+# #     finally:
+# #         try:
+# #             driver.quit()
+# #             logging.info("Browser closed cleanly")
+# #         except Exception as e:
+# #             logging.warning(f"Error closing browser: {e}")
+
+# #     df_complete = pd.DataFrame(all_data)
+# #     df_incomplete = pd.DataFrame(incomplete_rows)
+# #     pd.set_option('display.max_rows', None)
+# #     pd.set_option('display.max_columns', None)
+# #     pd.set_option('display.width', None)
+# #     logging.info(f"Scraped total complete rows: {len(df_complete)}")
+# #     logging.info(f"Scraped total incomplete rows: {len(df_incomplete)}")
+# #     print("\nComplete rows:")
+# #     print(df_complete)
+# #     print("\nIncomplete rows:")
+# #     print(df_incomplete)
+# #     df_complete.to_csv('binance_tickers_complete.csv', index=False)
+# #     df_incomplete.to_csv('binance_tickers_incomplete.csv', index=False)
+# #     logging.info("Saved complete data to 'binance_tickers_complete.csv'")
+# #     logging.info("Saved incomplete data to 'binance_tickers_incomplete.csv'")
+
+# #     # ---------------------- DUPLICATES ANALYSIS (ADDED SECTION) ----------------------
+# #     # Count duplicates by coin_name and coin_url
+# #     if not df_complete.empty:
+# #         counts = df_complete.groupby(['coin_name', 'coin_url']).size().reset_index(name='count')
+# #         repeated = counts[counts['count'] > 1].copy()
+# #         repeated['repeated_count'] = repeated['count'] - 1
+# #         print("\nRepeated coins (name, url, repeated_count):")
+# #         print(repeated[['coin_name', 'coin_url', 'repeated_count']])
+
+# #         # Show all duplicated rows (including first occurrences)
+# #         duplicated_rows = df_complete[df_complete.duplicated(['coin_name', 'coin_url'], keep=False)]
+# #         print("\nAll duplicate rows (full details):")
+# #         print(duplicated_rows)
+# #     else:
+# #         print("No complete rows to analyze for duplicates.")
+# #     # -------------------------------------------------------------------------------
+
+# # if __name__ == '__main__':
+# #     main()
+
+
+
+
+
+# import time
+# import random
+# import pandas as pd
+# import logging
+# from bs4 import BeautifulSoup
+# import undetected_chromedriver as uc
+# from selenium.webdriver.common.by import By
+# from selenium.webdriver.support.ui import WebDriverWait
+# from selenium.webdriver.support import expected_conditions as EC
+
+# BASE_URL = "https://www.coingecko.com/en/exchanges/binance"
+
+# logging.basicConfig(
+#     level=logging.INFO,
+#     format='%(asctime)s [%(levelname)s] %(message)s',
+#     datefmt='%H:%M:%S',
+# )
+
+# def random_sleep(a=1, b=2):
+#     sleep_time = random.uniform(a, b)
+#     logging.info(f"Sleeping for {sleep_time:.2f} seconds")
+#     time.sleep(sleep_time)
+
+# def parse_row(tr):
+#     try:
+#         tds = tr.find_all('td')
+#         if not tds:
+#             logging.warning("No <td> tags found in row")
+#             return None, False
+
+#         rank = tds[0].get_text(strip=True) if len(tds) > 0 else ""
+
+#         coin_name = ""
+#         coin_url = ""
+
+#         if len(tds) > 1:
+#             anchor = tds[1].find('a', href=True)
+#             if anchor:
+#                 coin_name = anchor.get_text(strip=True)
+#                 coin_url = f"https://www.coingecko.com{anchor['href']}"
+#             else:
+#                 coin_name = tds[1].get_text(strip=True)
+
+#         price = ""
+#         price_tag = tr.find("span", attrs={"data-price-target": "price"})
+#         if price_tag:
+#             price = price_tag.get_text(strip=True)
+
+#         volume = ""
+#         if len(tds) > 4:
+#             vol_tag = tds[4].find("span", attrs={"data-price-target": "price"})
+#             if vol_tag:
+#                 volume = vol_tag.get_text(strip=True)
+
+#         is_complete = bool(coin_name and coin_url)
+
+#         data = {
+#             "rank": rank,
+#             "coin_name": coin_name,
+#             "coin_url": coin_url,
+#             "price": price,
+#             "volume_24h": volume
+#         }
+#         return data, is_complete
+#     except Exception as e:
+#         logging.warning(f"Exception parsing row: {e}\nRow HTML snippet: {str(tr)[:200]}")
+#         return None, False
+
+# def main():
+#     logging.info("Starting scraper")
+#     options = uc.ChromeOptions()
+#     options.add_argument("--window-size=1300,900")
+#     options.add_argument(
+#         "user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+#         "(KHTML, like Gecko) Chrome/115.0.0.0 Safari/537.36"
+#     )
+#     options.add_argument("--disable-blink-features=AutomationControlled")
+#     driver = uc.Chrome(options=options)
+#     driver.get(BASE_URL)
+
+#     logging.info("Waiting 5 seconds for page load / CAPTCHA")
+#     time.sleep(5)
+
+#     wait = WebDriverWait(driver, 15)
+#     all_data = []
+#     incomplete_rows = []
+#     seen = set()
+#     prev_count = 0
+#     max_clicks = 100
+#     click_count = 0
+
+#     try:
+#         while click_count < max_clicks:
+#             soup = BeautifulSoup(driver.page_source, 'html.parser')
+#             rows = soup.select('table tbody tr')
+#             current_count = len(rows)
+#             logging.info(f"Currently loaded rows: {current_count} (previous {prev_count})")
+
+#             new_rows_count = current_count - prev_count
+#             if new_rows_count <= 0:
+#                 logging.info("No new rows loaded this iteration")
+
+#                 # Retry clicking load more up to 3 times before break
+#                 retry_clicks = 0
+#                 load_more = None
+#                 while retry_clicks < 3:
+#                     try:
+#                         load_more = wait.until(EC.presence_of_element_located(
+#                             (By.CSS_SELECTOR, 'button[data-more-content-target="loadMoreButton"]')))
+#                         if load_more.is_enabled():
+#                             logging.info(f"Retrying click {retry_clicks + 1} on 'Show more' button")
+#                             driver.execute_script("arguments[0].scrollIntoView(true);", load_more)
+#                             time.sleep(1)
+#                             driver.execute_script("arguments[0].click();", load_more)
+#                             # Wait longer for more rows
+#                             for _ in range(40):
+#                                 time.sleep(0.5)
+#                                 cur_num = len(driver.find_elements(By.CSS_SELECTOR, 'table tbody tr'))
+#                                 if cur_num > current_count:
+#                                     logging.info(f"Detected {cur_num - current_count} new rows after retry click")
+#                                     prev_count = current_count
+#                                     current_count = cur_num
+#                                     break
+#                             else:
+#                                 retry_clicks += 1
+#                                 continue
+#                             break
+#                         else:
+#                             logging.info("Load more button disabled, finished loading all coins")
+#                             break
+#                     except Exception as e:
+#                         logging.warning(f"Exception during retry clicking: {e}")
+#                         retry_clicks += 1
+#                         time.sleep(2)
+#                 else:
+#                     logging.info("No new rows loaded after retries, stopping")
+#                     break
+#             else:
+#                 new_rows_html = rows[-new_rows_count:]
+#                 new_added = 0
+
+#                 for tr in new_rows_html:
+#                     data, complete = parse_row(tr)
+#                     if data:
+#                         key = (data['rank'], data['coin_name'], data['coin_url'])
+#                         if key not in seen:
+#                             seen.add(key)
+#                             if complete:
+#                                 all_data.append(data)
+#                             else:
+#                                 incomplete_rows.append(data)
+#                             new_added += 1
+#                     else:
+#                         logging.warning("Skipped a row due to parsing failure")
+
+#                 logging.info(f"Added {new_added} new rows this iteration")
+#                 prev_count = current_count
+
+#                 try:
+#                     load_more = wait.until(EC.presence_of_element_located(
+#                         (By.CSS_SELECTOR, 'button[data-more-content-target="loadMoreButton"]')))
+#                     if load_more.is_enabled():
+#                         logging.info("Clicking 'Show more' button to load more coins")
+#                         driver.execute_script("arguments[0].scrollIntoView(true);", load_more)
+#                         time.sleep(random.uniform(1, 2))
+#                         driver.execute_script("arguments[0].click();", load_more)
+#                     else:
+#                         logging.info("Load more button disabled, finished loading all coins")
+#                         break
+#                 except Exception as e:
+#                     logging.info(f"Could not find/click load more button or other error: {e}")
+#                     break
+
+#             click_count += 1
+#             # Random sleep to mimic human behavior
+#             random_sleep(1, 3)
+
+#     finally:
+#         try:
+#             driver.quit()
+#             logging.info("Browser closed cleanly")
+#         except Exception as e:
+#             logging.warning(f"Error closing browser: {e}")
+
+#     df_complete = pd.DataFrame(all_data)
+#     df_incomplete = pd.DataFrame(incomplete_rows)
+
+#     pd.set_option('display.max_rows', None)
+#     pd.set_option('display.max_columns', None)
+#     pd.set_option('display.width', None)
+
+#     logging.info(f"Scraped total complete rows: {len(df_complete)}")
+#     logging.info(f"Scraped total incomplete rows: {len(df_incomplete)}")
+
+#     print("\nComplete rows:")
+#     print(df_complete)
+
+#     print("\nIncomplete rows:")
+#     print(df_incomplete)
+
+#     df_complete.to_csv('binance_tickers_complete.csv', index=False)
+#     df_incomplete.to_csv('binance_tickers_incomplete.csv', index=False)
+#     logging.info("Saved complete data to 'binance_tickers_complete.csv'")
+#     logging.info("Saved incomplete data to 'binance_tickers_incomplete.csv'")
+
+# if __name__ == '__main__':
+#     main()
+
+
+
+from fastapi import FastAPI, APIRouter, BackgroundTasks
+import pandas as pd
+from bs4 import BeautifulSoup
+import undetected_chromedriver as uc
+from selenium.webdriver.common.by import By
+from selenium.webdriver.support.ui import WebDriverWait
+from selenium.webdriver.support import expected_conditions as EC
+import time
+import random
+import logging
+import os
+
+router = APIRouter()
+
+BASE_URL = "https://www.coingecko.com/en/exchanges/binance"
+USD_TO_INR = 83.0
+
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s [%(levelname)s] %(message)s',
+    datefmt='%H:%M:%S',
+)
+
+# --- your existing functions: random_sleep, parse_row, clean_price ... ---
+
+# ... (COPY all your existing functions here, unchanged) ...
+
+def random_sleep(a=1, b=2):
+    sleep_time = random.uniform(a, b)
+    logging.info(f"Sleeping for {sleep_time:.2f} seconds")
+    time.sleep(sleep_time)
+
+def parse_row(tr):
+    try:
+        tds = tr.find_all('td')
+        if not tds:
+            return None, False
+
+        rank = tds[0].get_text(strip=True) if len(tds) > 0 else ""
+        coin_name = ""
+        coin_url = ""
+
+        if len(tds) > 1:
+            anchor = tds[1].find('a', href=True)
+            if anchor:
+                coin_name = anchor.get_text(strip=True)
+                coin_url = f"https://www.coingecko.com{anchor['href']}"
+            else:
+                coin_name = tds[1].get_text(strip=True)
+
+        price = ""
+        price_tag = tr.find("span", attrs={"data-price-target": "price"})
+        if price_tag:
+            price = price_tag.get_text(strip=True)
+
+        volume = ""
+        if len(tds) > 4:
+            vol_tag = tds[4].find("span", attrs={"data-price-target": "price"})
+            if vol_tag:
+                volume = vol_tag.get_text(strip=True)
+
+        is_complete = bool(coin_name and coin_url)
+
+        data = {
+            "rank": rank,
+            "coin_name": coin_name,
+            "coin_url": coin_url,
+            "price_usd": price,
+            "volume_24h": volume
+        }
+        return data, is_complete
+    except Exception:
+        return None, False
+
+def clean_price(value):
+    try:
+        cleaned = value.replace('$', '').replace(',', '').strip()
+        return float(cleaned)
+    except Exception:
+        return None
+
+def scrape_binance_data():
+    options = uc.ChromeOptions()
+    options.add_argument("--window-size=1300,900")
+    options.add_argument(
+        "user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/115.0.0.0 Safari/537.36"
+    )
+    options.add_argument("--disable-blink-features=AutomationControlled")
+    driver = uc.Chrome(options=options)
+    driver.get(BASE_URL)
+
+    time.sleep(5)  # wait for page and CAPTCHA
+
+    wait = WebDriverWait(driver, 15)
+    all_data = []
+    incomplete_rows = []
+    seen = set()
+    prev_count = 0
+    max_clicks = 100
+    click_count = 0
+
+    try:
+        while click_count < max_clicks:
+            soup = BeautifulSoup(driver.page_source, 'html.parser')
+            rows = soup.select('table tbody tr')
+            current_count = len(rows)
+
+            new_rows_count = current_count - prev_count
+            if new_rows_count <= 0:
+                retry_clicks = 0
+                while retry_clicks < 3:
+                    try:
+                        load_more = wait.until(EC.presence_of_element_located(
+                            (By.CSS_SELECTOR, 'button[data-more-content-target="loadMoreButton"]')))
+                        if load_more.is_enabled():
+                            driver.execute_script("arguments[0].scrollIntoView(true);", load_more)
+                            time.sleep(1)
+                            driver.execute_script("arguments[0].click();", load_more)
+                            for _ in range(40):
+                                time.sleep(0.5)
+                                cur_num = len(driver.find_elements(By.CSS_SELECTOR, 'table tbody tr'))
+                                if cur_num > current_count:
+                                    prev_count = current_count
+                                    current_count = cur_num
+                                    break
+                            else:
+                                retry_clicks += 1
+                                continue
+                            break
+                        else:
+                            break
+                    except Exception:
+                        retry_clicks += 1
+                        time.sleep(2)
+                else:
+                    break
+            else:
+                new_rows_html = rows[-new_rows_count:]
+
+                for tr in new_rows_html:
+                    data, complete = parse_row(tr)
+                    if data:
+                        key = (data['rank'], data['coin_name'], data['coin_url'])
+                        if key not in seen:
+                            seen.add(key)
+                            if complete:
+                                all_data.append(data)
+                            else:
+                                incomplete_rows.append(data)
+                prev_count = current_count
+
+                try:
+                    load_more = wait.until(EC.presence_of_element_located(
+                        (By.CSS_SELECTOR, 'button[data-more-content-target="loadMoreButton"]')))
+                    if load_more.is_enabled():
+                        driver.execute_script("arguments[0].scrollIntoView(true);", load_more)
+                        time.sleep(random.uniform(1, 2))
+                        driver.execute_script("arguments[0].click();", load_more)
+                    else:
+                        break
+                except Exception:
+                    break
+
+            click_count += 1
+            random_sleep(1, 3)
+    finally:
+        driver.quit()
+
+    df_complete = pd.DataFrame(all_data)
+    df_incomplete = pd.DataFrame(incomplete_rows)
+
+    for df in [df_complete, df_incomplete]:
+        df["price_usd_clean"] = df["price_usd"].apply(clean_price)
+        df["price_inr"] = df["price_usd_clean"] * USD_TO_INR
+
+    below_1_inr = df_complete[df_complete["price_inr"] < 1]
+
+    # Save Excel files
+    out_dir = "scraped_files"
+    os.makedirs(out_dir, exist_ok=True)
+
+    complete_path = os.path.join(out_dir, "binance_tickers_complete.xlsx")
+    incomplete_path = os.path.join(out_dir, "binance_tickers_incomplete.xlsx")
+    below_1_path = os.path.join(out_dir, "binance_tickers_below_1_inr.xlsx")
+
+    df_complete.to_excel(complete_path, index=False)
+    df_incomplete.to_excel(incomplete_path, index=False)
+    below_1_inr.to_excel(below_1_path, index=False)
+
+    return {
+        "complete": complete_path,
+        "incomplete": incomplete_path,
+        "below_1_inr": below_1_path,
+    }
+
+
+@router.post("/scrape-binance")
+async def scrape_binance(background_tasks: BackgroundTasks):
+    """
+    Endpoint to start Binance coin scraping.
+    The scraping runs in the background.
+    """
+    def run_scrape():
+        scrape_binance_data()
+
+    background_tasks.add_task(run_scrape)
+
+    return {"message": "Scraping started in background. Download files will be ready in 'scraped_files' folder."}
+
+
+# ----- Add FastAPI app and include router -----
+
+from fastapi import FastAPI
+
+app = FastAPI()
+
+app.include_router(router)
+
+@app.get("/")
+async def root():
+    return {"message": "Welcome to Binance scraper API"}
